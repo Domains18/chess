@@ -6,19 +6,22 @@ interface Game {
     score: number;
 }
 
-interface gamestate {
+// 1. PascalCase + removed `{}`
+interface GameState {
     currentGame: Game | null;
     status: "idle" | "loading" | "succeeded" | "failed";
-    error: string | null | {};
+    error: string | null;
 }
 
+// 2. Added `sliceName` so multiple instances don't collide
 interface CreateGameSliceArgs<FetchArgs = void> {
+    sliceName: string;
     fetchGameFn: (arg: FetchArgs) => Promise<Game>;
 }
 
-export const createGameSessionSlice = <FetchArg = void>({ fetchGameFn }: CreateGameSliceArgs<FetchArg>) => {
+export const createGameSessionSlice = <FetchArg = void>({ sliceName, fetchGameFn }: CreateGameSliceArgs<FetchArg>) => {
     const getCurrentGame = createAsyncThunk<Game, FetchArg, { rejectValue: string }>(
-        `/getCurrentGame`,
+        `${sliceName}/getCurrentGame`, // 3. Dynamic action prefix
         async (arg, { rejectWithValue }) => {
             try {
                 return await fetchGameFn(arg);
@@ -28,15 +31,15 @@ export const createGameSessionSlice = <FetchArg = void>({ fetchGameFn }: CreateG
         },
     );
 
-    const initialState: gamestate = {
+    const initialState: GameState = {
         currentGame: null,
         status: "idle",
         error: null,
     };
 
     const slice = createSlice({
+        name: sliceName, // 4. Dynamic slice name
         initialState,
-        name: "awesomeChessGame",
         reducers: {
             clearGameState: (state) => {
                 state.currentGame = null;
@@ -52,6 +55,7 @@ export const createGameSessionSlice = <FetchArg = void>({ fetchGameFn }: CreateG
                 })
                 .addCase(getCurrentGame.fulfilled, (state, action: PayloadAction<Game>) => {
                     state.status = "succeeded";
+                    state.currentGame = action.payload; // 5. Save the fetched game
                     state.error = null;
                 })
                 .addCase(getCurrentGame.rejected, (state, action) => {
