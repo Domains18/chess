@@ -13,57 +13,56 @@ interface GameState {
     error: string | null;
 }
 
-// 2. Added `sliceName` so multiple instances don't collide
-interface CreateGameSliceArgs<FetchArgs = void> {
-    sliceName: string;
-    fetchGameFn: (arg: FetchArgs) => Promise<Game>;
+export const getCurrentGame = createAsyncThunk<Game, string, { rejectValue: string }>(
+    "awesomeChessGame/getCurrentGame", 
+    async (userName, { rejectWithValue }) => {
+        try {
+            const res = await fetch(`/api/games/${encodeURIComponent}`)
+            if (!res.ok) {
+                throw new Error(`failed to fetch game (${res.status})`)
+            }
+            return (await res.json()) as Game
+        } catch (error) {
+            return rejectWithValue(error instanceof Error ? error.message : "unknown error when fetching game")
+        }
+    }
+)
+
+
+const initialState: GameState = {
+    currentGame: null,
+    status: 'idle',
+    error: null
 }
 
-export const createGameSessionSlice = <FetchArg = void>({ sliceName, fetchGameFn }: CreateGameSliceArgs<FetchArg>) => {
-    const getCurrentGame = createAsyncThunk<Game, FetchArg, { rejectValue: string }>(
-        `${sliceName}/getCurrentGame`, // 3. Dynamic action prefix
-        async (arg, { rejectWithValue }) => {
-            try {
-                return await fetchGameFn(arg);
-            } catch (error) {
-                return rejectWithValue(error instanceof Error ? error.message : "failed to fetch game");
-            }
+const gameSessionSlice = createSlice({
+    name: "awesomeChessGame",
+    initialState,
+    reducers: {
+        clearGameState: (state) => {
+            state.currentGame = null;
+            state.status = "idle";
+            state.error = null;
         },
-    );
-
-    const initialState: GameState = {
-        currentGame: null,
-        status: "idle",
-        error: null,
-    };
-
-    const slice = createSlice({
-        name: sliceName, // 4. Dynamic slice name
-        initialState,
-        reducers: {
-            clearGameState: (state) => {
-                state.currentGame = null;
-                state.status = "idle";
+    },
+    extraReducers: (builder) => {
+        builder
+            .addCase(getCurrentGame.pending, (state) => {
+                state.status = "loading";
                 state.error = null;
-            },
-        },
-        extraReducers: (builder) => {
-            builder
-                .addCase(getCurrentGame.pending, (state) => {
-                    state.status = "loading";
-                    state.error = null;
-                })
-                .addCase(getCurrentGame.fulfilled, (state, action: PayloadAction<Game>) => {
-                    state.status = "succeeded";
-                    state.currentGame = action.payload; // 5. Save the fetched game
-                    state.error = null;
-                })
-                .addCase(getCurrentGame.rejected, (state, action) => {
-                    state.status = "failed";
-                    state.error = action.payload ?? action.error.message ?? "unknown error";
-                });
-        },
-    });
+            })
+            .addCase(getCurrentGame.fulfilled, (state, action: PayloadAction<Game>) => {
+                state.status = "succeeded";
+                state.currentGame = action.payload;
+                state.error = null;
+            })
+            .addCase(getCurrentGame.rejected, (state, action) => {
+                state.status = "failed";
+                state.error = action.payload ?? action.error.message ?? "Unknown error";
+            });
+    },
+});
 
-    return { ...slice, thunks: { getCurrentGame } };
-};
+
+export const { clearGameState } = gameSessionSlice.actions;
+export default gameSessionSlice.reducer
