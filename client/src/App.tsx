@@ -1,9 +1,16 @@
 import { ChessBoardGame } from "./components/boardgame";
+import { useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "./store/store";
+import { getCurrentGame } from "./store/gameSession";
+
 
 function App() {
-
+    //dummy username
+    const userName = 'johndoe'
+    
   return (
-      <div className="text-black bg-[bg-[#966F33]">
+      <div className="text-black">
           <div className="flex justify-between p-4">
               <span className="text-black ">awsome chess game</span>
               <div>
