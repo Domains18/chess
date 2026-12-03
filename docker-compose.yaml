@@ -1,10 +1,30 @@
 services:
+  db:
+    image: postgres:18-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_password
+      POSTGRES_DB: chess_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "test_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   backend:
     build: ./server
     ports: 
       - "8080:8080"
     env_file:
       - ./server/.env
+    
+    depends_on:
+      db:
+        condition: service_healthy
   
   frontend:
     build: ./client
