@@ -1,0 +1,9 @@
+.env
+.aider*
+engine/build/
+*.db
+__pycache__/
+**/__pycache__/
+.venv/
+client/node_modules/
+client/dist/
