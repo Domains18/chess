@@ -1,8 +1,6 @@
-/**
- * Simple Move Validation for Chess
- */
-export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
-export type Color = 'white' | 'black';
+export type PieceType = "p" | "n" | "b" | "r" | "q" | "k";
+export type Color = "white" | "black";
+export type PlayerRole = Color | "spectator";
 
 export interface Piece {
   type: PieceType;
@@ -11,171 +9,189 @@ export interface Piece {
 
 export type Board = (Piece | null)[][];
 
-/**
- * Validates if a move is legal for a specific piece.
- * @param board The current state of the board
- * @param from [row, col] starting position
- * @param to [row, col] ending position
- * @param piece The piece being moved
- * @param turn The current turn
- * @returns boolean whether the move is valid
- */
-export function isValidMove(
-  board: Board,
-  from: [number, number],
-  to: [number, number],
-  piece: Piece,
-  turn: Color
-): boolean {
-  const [fromRow, fromCol] = from;
-  const [toRow, toCol] = to;
+export interface LegalMoveTarget {
+  to: string;
+  uci: string;
+  promotion: boolean;
+}
 
-  // Basic check: is the move to an occupied square by a friendly piece?
-  const targetPiece = board[toRow][toCol];
-  if (targetPiece && targetPiece.color === piece.color) {
-    return false;
+export interface ChessSettings {
+  preset: string;
+  initial_time_ms: number;
+  increment_ms: number;
+  starting_fen: string;
+  draw_by_insufficient_material: boolean;
+  draw_by_fifty_move_rule: boolean;
+  draw_by_threefold_repetition: boolean;
+  allow_draw_offers: boolean;
+  rated: boolean;
+}
+
+export interface Preset {
+  id: string;
+  label: string;
+  category: string;
+  initial_time_ms: number;
+  increment_ms: number;
+}
+
+export interface MoveEntry {
+  uci: string;
+  san: string;
+  by: Color;
+}
+
+export interface LastMove {
+  from: string;
+  to: string;
+  uci: string;
+  san: string;
+}
+
+export interface PlayerSlot {
+  id: string;
+  name: string;
+  elo: number;
+  connected: boolean;
+}
+
+export interface EloChanges {
+  whiteDelta: number;
+  blackDelta: number;
+  whiteElo: number;
+  blackElo: number;
+}
+
+export interface RoomState {
+  roomId: string;
+  status: string;
+  winner: Color | null;
+  yourColor: PlayerRole;
+  board: Board;
+  fen: string;
+  turn: Color;
+  legalMoves: Record<string, LegalMoveTarget[]>;
+  inCheck: boolean;
+  checkedKing: string | null;
+  lastMove: LastMove | null;
+  moves: MoveEntry[];
+  captured: {
+    white: PieceType[];
+    black: PieceType[];
+  };
+  settings: ChessSettings;
+  clocks: {
+    whiteMs: number;
+    blackMs: number;
+    running: boolean;
+  };
+  players: {
+    white: PlayerSlot | null;
+    black: PlayerSlot | null;
+  };
+  spectatorCount: number;
+  drawOfferBy: Color | null;
+  rematchVotes: Color[];
+  eloChanges: EloChanges | null;
+}
+
+export interface PlayerProfile {
+  id: string;
+  name: string;
+  elo: number;
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
+export interface GameHistoryItem {
+  roomId: string;
+  preset: string;
+  myColor: Color;
+  opponentName: string;
+  status: string;
+  winner: Color | null;
+  result: string;
+  movesCount: number;
+  updatedAt: string | null;
+}
+
+export const TERMINAL_STATUSES = new Set([
+  "checkmate",
+  "stalemate",
+  "draw_insufficient_material",
+  "draw_fifty_move",
+  "draw_threefold",
+  "draw_agreement",
+  "resigned",
+  "timeout",
+]);
+
+export function coordsToSquare(row: number, col: number): string {
+  return `${String.fromCharCode(97 + col)}${8 - row}`;
+}
+
+export function squareToCoords(sq: string): [number, number] | null {
+  if (sq.length !== 2) return null;
+  const col = sq.charCodeAt(0) - 97;
+  const row = 8 - Number(sq[1]);
+  if (row < 0 || row > 7 || col < 0 || col > 7 || Number.isNaN(row)) return null;
+  return [row, col];
+}
+
+export function formatClockMs(ms: number, unlimited: boolean): string {
+  if (unlimited) return "∞";
+  const clamped = Math.max(0, ms);
+  const totalSeconds = Math.floor(clamped / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (clamped < 20000) {
+    const tenths = Math.floor((clamped % 1000) / 100);
+    return `${minutes}:${String(seconds).padStart(2, "0")}.${tenths}`;
   }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
 
-  switch (piece.type) {
-    case 'p':
-      return isValidPawnMove(board, from, to, piece.color);
-    case 'n':
-      return isValidKnightMove(board, from, to);
-    case 'b':
-      return isValidBishopMove(board, from, to);
-    case 'r':
-      return isValidRookMove(board, from, to);
-    case 'q':
-      return isValidQueenMove(board, from, to);
-    case 'k':
-      return isValidKingMove(board, from, to);
+const PIECE_VALUES: Record<PieceType, number> = {
+  p: 1,
+  n: 3,
+  b: 3,
+  r: 5,
+  q: 9,
+  k: 0,
+};
+
+export function materialScore(pieces: PieceType[]): number {
+  return pieces.reduce((sum, p) => sum + PIECE_VALUES[p], 0);
+}
+
+export function materialDiff(whiteCaptured: PieceType[], blackCaptured: PieceType[]): number {
+  return materialScore(whiteCaptured) - materialScore(blackCaptured);
+}
+
+export function statusLabel(status: string): string {
+  switch (status) {
+    case "checkmate":
+      return "Checkmate";
+    case "stalemate":
+      return "Stalemate";
+    case "draw_insufficient_material":
+      return "Draw — Insufficient Material";
+    case "draw_fifty_move":
+      return "Draw — 50-Move Rule";
+    case "draw_threefold":
+      return "Draw — Threefold Repetition";
+    case "draw_agreement":
+      return "Draw by Agreement";
+    case "resigned":
+      return "Resignation";
+    case "timeout":
+      return "Time Out";
+    case "waiting":
+      return "Waiting for opponent";
+    case "active":
+      return "In progress";
     default:
-      return false;
+      return status;
   }
-}
-
-/**
- * Pawn movement:
- * - One square forward
- * - Two squares forward from starting position
- * - Capture diagonally
- */
-function isValidPawnMove(board: Board, from: [number, number], to: [number, number], color: Color): boolean {
-  const [fromRow, fromCol] = from;
-  const [toRow, toCol] = to;
-  const direction = color === 'white' ? -1 : 1;
-
-  // Forward move
-  if (fromCol === toCol && board[toRow][toCol] === null) {
-    if (toRow === fromRow + direction) {
-      return true;
-    }
-    if (fromRow === 6 || fromRow === 1) { // Starting positions
-      if (toRow === fromRow + 2 * direction && board[toRow][toCol] === null && board[fromRow + direction][toCol] === null) {
-        return true;
-      }
-    }
-  }
-
-  // Capture
-  if (Math.abs(fromCol - toCol) === 1 && toRow === fromRow + direction) {
-    return board[toRow][toCol] !== null;
-  }
-
-  return false;
-}
-
-/**
- * Knight movement:
- * - L-shape (2,1) or (1,2)
- */
-function isValidKnightMove(board: Board, from: [number, number], to: [number, number]): boolean {
-  const [fromRow, fromCol] = from;
-  const [toRow, toCol] = to;
-  const rowDiff = Math.abs(fromRow - toRow);
-  const colDiff = Math.abs(fromCol - toCol);
-
-  return (rowDiff === 2 && colDiff === 1) || (rowDiff === 1 && colDiff === 2);
-}
-
-/**
- * Bishop movement:
- * - Diagonals
- */
-function isValidBishopMove(board: Board, from: [number, number], to: [number, number]): boolean {
-  const [fromRow, fromCol] = from;
-  const [toRow, toCol] = to;
-  
-  if (Math.abs(fromRow - toRow) !== Math.abs(fromCol - toCol)) {
-    return false;
-  }
-
-  // Check if path is clear
-  const rowStep = toRow === fromRow ? 0 : (toRow > fromRow ? 1 : -1);
-  const colStep = toCol === fromCol ? 0 : (toCol > fromCol ? 1 : -1);
-  
-  let currRow = fromRow + rowStep;
-  let currCol = fromCol + colStep;
-  
-  while (currRow !== toRow || currCol !== toCol) {
-    if (board[currRow][currCol] !== null) return false;
-    currRow += rowStep;
-    currCol += colStep;
-  }
-
-  return true;
-}
-
-/**
- * Rook movement:
- * - Horizontals and verticals
- */
-function isValidRookMove(board: Board, from: [number, number], to: [number, number]): boolean {
-  const [fromRow, fromCol] = from;
-  const [toRow, toCol] = to;
-
-  if (fromRow !== toRow && fromCol !== toCol) {
-    return false;
-  }
-
-  // Check if path is clear
-  let currRow, currCol;
-  if (fromRow === toRow) {
-    currRow = fromRow;
-    currCol = fromCol + (toCol > fromCol ? 1 : -1);
-    while (currCol !== toCol) {
-      if (board[currRow][currCol] !== null) return false;
-      currCol += (toCol > fromCol ? 1 : -1);
-    }
-  } else {
-    currRow = fromRow + (toRow > fromRow ? 1 : -1);
-    currCol = fromCol;
-    while (currRow !== toRow) {
-      if (board[currRow][currCol] !== null) return false;
-      currRow += (toRow > fromRow ? 1 : -1);
-    }
-  }
-
-  return true;
-}
-
-/**
- * Queen movement:
- * - Bishop or Rook
- */
-function isValidQueenMove(board: Board, from: [number, number], to: [number, number]): boolean {
-  return isValidBishopMove(board, from, to) || isValidRookMove(board, from, to);
-}
-
-/**
- * King movement:
- * - One square in any direction
- */
-function isValidKingMove(board: Board, from: [number, number], to: [number, number]): boolean {
-  const [fromRow, fromCol] = from;
-  const [toRow, toCol] = to;
-  const rowDiff = Math.abs(fromRow - toRow);
-  const colDiff = Math.abs(fromCol - toCol);
-  
-  return rowDiff <= 1 && colDiff <= 1 && (rowDiff + colDiff > 0);
 }
